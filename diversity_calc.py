@@ -23,12 +23,15 @@
 """
 from qgis.PyQt.QtCore import QSettings, QTranslator, QCoreApplication
 from qgis.PyQt.QtGui import QIcon
-from qgis.PyQt.QtWidgets import QAction
+from qgis.PyQt.QtWidgets import QAction, QMessageBox
+
+from qgis.core import QgsMapLayerProxyModel, QgsFieldProxyModel, QgsMessageLog, Qgis
 
 # Initialize Qt resources from file resources.py
 from .resources import *
 # Import the code for the dialog
 from .diversity_calc_dialog import DiversityCalcDialog
+from .diversity_functions import dc_summarizePoly, dc_mergeDictionaries, dc_resultString
 import os.path
 
 
@@ -188,13 +191,36 @@ class DiversityCalc:
         if self.first_start == True:
             self.first_start = False
             self.dlg = DiversityCalcDialog()
+            
+            self.dlg.mcbPoly.setFilters(QgsMapLayerProxyModel.PolygonLayer)
+            self.dlg.mcbPoint.setFilters(QgsMapLayerProxyModel.PointLayer)
+            
+            self.dlg.fcbCategory.setFilters(QgsFieldProxyModel.String)
+            self.dlg.fcbSpecies.setFilters(QgsFieldProxyModel.String)
+            
+            self.dlg.fcbCategory.setLayer(self.dlg.mcbPoly.currentLayer())
+            self.dlg.fcbSpecies.setLayer(self.dlg.mcbPoint.currentLayer())
 
         # show the dialog
         self.dlg.show()
         # Run the dialog event loop
         result = self.dlg.exec_()
         # See if OK was pressed
+        
         if result:
-            # Do something useful here - delete the line containing pass and
-            # substitute with your code.
-            pass
+            # Get required input parameters from the dialog
+            lyrPoly = self.dlg.mcbPoly.currentLayer()
+            lyrPoint = self.dlg.mcbPoint.currentLayer()
+
+            fldCategory = self.dlg.fcbCategory.currentField()
+            fldSpecies = self.dlg.fcbSpecies.currentField()
+            
+            dctMain = {}            
+            for poly in lyrPoly.getFeatures():
+                sCategory = poly.attribute(fldCategory)
+                QgsMessageLog.logMessage("Category: {}".format(sCategory), "Diversity Calculator", level=Qgis.Info)
+                dctSummary = dc_summarizePoly(poly, lyrPoint, fldSpecies)
+                QgsMessageLog.logMessage("Summary: {}".format(dctSummary), "Diversity Calculator", level=Qgis.Info)
+                dcMain = dc_mergeDictionaries(dctMain, sCategory, dctSummary)
+                
+            QMessageBox.information(self.dlg, "Summary", dc_resultString(dctMain))
